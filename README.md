@@ -5,6 +5,8 @@ Rofi, an agent, a script, or a service. A system-wide eBPF collector records
 successful execs in a local SQLite database. No shell integration or binary
 wrapping is required.
 
+![nix-usage shows the most-used tools, traces a ripgrep launch to xargs, and finds unused packages in demo/tools.nix](demo/nix-usage.gif)
+
 ## Try it without installing
 
 From this checkout:
@@ -159,6 +161,11 @@ sqlite3 -readonly /var/lib/nix-usage/usage.db \
 ```
 
 ## Development
+
+Run `nix run .#demo` from the repository root to regenerate the README GIF.
+It uses a disposable NixOS VM (KVM required) to run a sample workload and
+collect real eBPF events. The recorder drives the TUI against that snapshot
+in an isolated tmux session, never reading your host's execution history.
 
 ```sh
 nix develop

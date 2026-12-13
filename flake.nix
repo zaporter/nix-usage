@@ -11,6 +11,17 @@
       packages = forPkgs (pkgs: {
         default = pkgs.callPackage ./package.nix { };
         nix-usage = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+        demo-data = pkgs.testers.runNixOSTest (import ./demo/vm.nix self);
+        demo = pkgs.writeShellApplication {
+          name = "record-demo";
+          runtimeInputs = with pkgs; [ asciinema-agg coreutils jq tmux ];
+          runtimeEnv = {
+            DEMO_TUI = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            DEMO_DB = "${self.packages.${pkgs.stdenv.hostPlatform.system}.demo-data}/demo.db";
+            DEMO_FONTS = "${pkgs.jetbrains-mono}/share/fonts/truetype";
+          };
+          text = builtins.readFile ./demo/record.sh;
+        };
       });
 
       devShells = forPkgs (pkgs: {
