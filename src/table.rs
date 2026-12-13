@@ -28,10 +28,18 @@ impl View {
 
     pub fn detail(self, row: &Row) -> String {
         match self {
-            Self::Stats { .. } => format!(
-                "{}   {} runs   Last used {} UTC\n{}",
-                row[0], row[2], row[3], row[1]
-            ),
+            Self::Stats { .. } => {
+                let sources = row[4..].iter().map(|s| declaration(s)).collect::<Vec<_>>();
+                let declared = if sources.is_empty() {
+                    "No match in current system packages".to_owned()
+                } else {
+                    sources.join("\n             ")
+                };
+                format!(
+                    "{}   {} runs   Last used {} UTC\n{}\nDeclared in: {declared}",
+                    row[0], row[2], row[3], row[1]
+                )
+            }
             Self::History { .. } => {
                 let mut s = format!(
                     "{} UTC   UID {}   PID {}   Parent {} ({})\n{}",
@@ -59,6 +67,10 @@ fn store_name(path: &str) -> &str {
     path.strip_prefix("/nix/store/")
         .and_then(|p| p.split_once('-'))
         .map_or(path, |(_, name)| name)
+}
+
+fn declaration(path: &str) -> &str {
+    store_name(path).strip_prefix("source/").unwrap_or(path)
 }
 
 fn shorten(value: &str, width: usize) -> String {
@@ -152,10 +164,7 @@ pub fn render(view: View, rows: &[&Row], width: usize) -> Table {
                 };
                 vec![time, basename(path), &r[4], &r[1], &r[2], &r[3], output]
             }
-            View::Unused => vec![
-                &r[0],
-                store_name(&r[1]).strip_prefix("source/").unwrap_or(&r[1]),
-            ],
+            View::Unused => vec![r[0].as_str(), declaration(&r[1])],
             View::Status if width < 52 => vec![r[2].as_str(), &r[3], &r[4], &r[1]],
             View::Status => {
                 let stamp = |i: usize| {

@@ -102,7 +102,10 @@ recorded history. Use `--uid` to exclude services and build users, or omit it
 to include all launches. `history` shows the latest 50 events by default.
 
 - `stats` groups by package name and relative path across upgrades. `--exact`
-  keeps each full store path separate.
+  keeps each full store path separate. In the browser, select a Stats row to
+  see **Declared in** and press Enter to expand multiple locations. These
+  are current `environment.systemPackages` declarations, not necessarily
+  the configuration in effect when the executable ran.
 - `history` shows one row per successful exec. The image is the actual file
   opened by the kernel, including for symlinks and short-lived processes.
   For a recognized shebang script, the script and interpreter are shown on

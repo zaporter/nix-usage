@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, IsTerminal, Write},
     path::Path,
 };
@@ -118,6 +119,37 @@ pub fn load(db: &Connection, view: View, filter: &Filter) -> Result<Vec<Row>> {
         Ok(())
     })?;
     Ok(records)
+}
+
+pub fn browser_rows(db: &Connection, view: View, filter: &Filter) -> Result<Vec<Row>> {
+    let mut rows = load(db, view, filter)?;
+    if !matches!(view, View::Stats { exact: false }) || rows.is_empty() {
+        return Ok(rows);
+    }
+
+    // Match logical packages across upgrades and symlink targets by exact path.
+    // Join after counting: several modules may declare the same executable.
+    let mut stats: HashMap<_, _> = rows
+        .iter_mut()
+        .map(|row| ((row[0].clone(), row[1].clone()), row))
+        .collect();
+    let mut stmt = db.prepare(
+        "
+        SELECT b.package, b.relative, i.source
+        FROM binaries b JOIN (SELECT DISTINCT package, source FROM installed) i USING (package)
+        UNION
+        SELECT b.package, b.relative, i.source
+        FROM installed i JOIN binaries b ON b.path = i.target
+        ORDER BY 3",
+    )?;
+    let mut sources = stmt.query([])?;
+    while let Some(source) = sources.next()? {
+        let key = (source.get::<_, String>(0)?, source.get::<_, String>(1)?);
+        if let Some(row) = stats.get_mut(&key) {
+            row.push(source.get::<_, String>(2)?.replace(char::is_control, "?"));
+        }
+    }
+    Ok(rows)
 }
 
 fn query(

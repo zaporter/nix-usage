@@ -215,7 +215,7 @@ impl Browser {
         loop {
             let view = VIEWS[self.tab];
             if self.refresh {
-                self.rows = report::load(db, view, filter)?;
+                self.rows = report::browser_rows(db, view, filter)?;
                 self.refresh = false;
             }
             term.draw(|f| self.draw(f, filter))?;
@@ -246,6 +246,45 @@ pub fn run(db: &Connection, filter: &Filter) -> Result<()> {
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn stats_details_show_current_declarations_without_multiplying_launches() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(
+            "
+            INSERT INTO binaries VALUES (1, '/nix/store/old-git/bin/git', 'git', 'bin/git'),
+                                        (2, '/nix/store/tmp-jq/bin/jq', 'jq', 'bin/jq');
+            INSERT INTO executions VALUES (1, 1, NULL, 1000, 11, 1, 'zsh'),
+                                          (2, 2, NULL, 1000, 12, 1, 'agent');
+            INSERT INTO installed VALUES
+                ('git', '/nix/store/abc-source/common.nix', '/nix/store/new-git/bin/git'),
+                ('git', '/nix/store/abc-source/common.nix', '/nix/store/new-git/bin/git-shell'),
+                ('git', '/nix/store/abc-source/work.nix', '/nix/store/new-git/bin/git'),
+                ('tools', '/nix/store/abc-source/tools.nix', '/nix/store/old-git/bin/git');",
+        )?;
+        let filter = Filter::default();
+        let mut browser = Browser {
+            rows: report::browser_rows(&db, VIEWS[0], &filter)?,
+            ..Default::default()
+        };
+        assert_eq!(browser.rows[0][2], "1");
+        browser.key(KeyCode::Enter.into());
+        let mut term = Terminal::new(TestBackend::new(80, 20))?;
+        term.draw(|f| browser.draw(f, &filter))?;
+        let screen = term
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>();
+        assert!(screen.contains("Declared in: common.nix"));
+        assert_eq!(screen.matches("common.nix").count(), 1);
+        assert!(screen.contains("work.nix") && screen.contains("tools.nix"));
+        assert!(VIEWS[0].detail(&browser.rows[1]).contains("No match"));
+        Ok(())
+    }
 
     #[test]
     fn history_search_keeps_details_in_sync_and_pauses_following() -> Result<()> {
