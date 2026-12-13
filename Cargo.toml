@@ -1,0 +1,19 @@
+[package]
+name = "nix-usage"
+version = "0.1.0"
+edition = "2024"
+description = "Execution history and package usage for the Nix store"
+
+[dependencies]
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+clap = { version = "4", features = ["derive"] }
+libbpf-rs = { version = "0.27", default-features = false }
+libc = "0.2"
+rusqlite = { version = "0.44", default-features = false, features = ["cache"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.3"
+
+[build-dependencies]
+pkg-config = "0.3"
