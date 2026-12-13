@@ -6,18 +6,25 @@ use clap::{Parser, Subcommand};
 mod collector;
 mod db;
 mod report;
+mod table;
+mod tui;
 
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
     #[arg(long, global = true, default_value = "/var/lib/nix-usage/usage.db")]
     db: PathBuf,
+    /// Print raw tab-separated reports, even on a terminal.
+    #[arg(long, global = true)]
+    tsv: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Browse all reports interactively (the default on a terminal).
+    Tui(report::Filter),
     /// Collect system-wide successful execs (requires BPF and PERFMON capabilities).
     Daemon {
         #[arg(long)]
@@ -46,8 +53,11 @@ enum Command {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    match cli.command {
+    let command = cli
+        .command
+        .unwrap_or_else(|| Command::Tui(Default::default()));
+    match command {
         Command::Daemon { inventory } => collector::run(&cli.db, inventory.as_deref()),
-        command => report::run(&cli.db, command),
+        command => report::run(&cli.db, command, cli.tsv),
     }
 }

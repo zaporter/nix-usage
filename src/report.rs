@@ -1,12 +1,15 @@
-use std::path::Path;
+use std::{
+    io::{self, IsTerminal, Write},
+    path::Path,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 use rusqlite::{Connection, OpenFlags, params, types::ValueRef};
 
-use crate::Command;
+use crate::{Command, table, tui};
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct Filter {
     /// Only launches by this numeric user ID.
     #[arg(long)]
@@ -17,6 +20,22 @@ pub struct Filter {
     /// Exact logical package name.
     #[arg(long)]
     package: Option<String>,
+}
+
+impl Filter {
+    pub fn scope(&self) -> String {
+        let mut parts = vec![
+            self.uid
+                .map_or_else(|| "All users".into(), |id| format!("UID {id}")),
+        ];
+        if let Some(days) = self.days {
+            parts.push(format!("{days}d"));
+        }
+        if let Some(name) = &self.package {
+            parts.push(name.replace(char::is_control, "?"));
+        }
+        parts.join(" / ")
+    }
 }
 
 const STATS: &str = "
@@ -49,7 +68,17 @@ const STATUS: &str = "
     SELECT datetime(started,'unixepoch') AS started_utc, datetime(heartbeat,'unixepoch') AS last_write_utc,
            ring_full, path_errors, queue_full FROM sessions ORDER BY id DESC LIMIT 10";
 
-pub fn run(path: &Path, command: Command) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Stats { exact: bool },
+    History { limit: u32 },
+    Unused,
+    Status,
+}
+
+pub type Row = Vec<String>;
+
+pub fn run(path: &Path, command: Command, tsv: bool) -> Result<()> {
     let db =
         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).with_context(|| {
             format!(
@@ -57,17 +86,59 @@ pub fn run(path: &Path, command: Command) -> Result<()> {
                 path.display()
             )
         })?;
-    let (sql, filter, extra) = match command {
-        Command::Stats { filter, exact } => (STATS, Some(filter), Some(u32::from(exact))),
-        Command::History { filter, limit } => (HISTORY, Some(filter), Some(limit)),
-        Command::Unused(f) => (UNUSED, Some(f), None),
-        Command::Status => (STATUS, None, None),
+    let (view, filter) = match command {
+        Command::Tui(filter) => {
+            ensure!(
+                !tsv && io::stdin().is_terminal() && io::stdout().is_terminal(),
+                "interactive mode requires a terminal; use stats, history, unused or status for TSV"
+            );
+            return tui::run(&db, &filter);
+        }
+        Command::Stats { filter, exact } => (View::Stats { exact }, filter),
+        Command::History { filter, limit } => (View::History { limit }, filter),
+        Command::Unused(f) => (View::Unused, f),
+        Command::Status => (View::Status, Filter::default()),
         Command::Daemon { .. } => unreachable!(),
+    };
+    if tsv || !io::stdout().is_terminal() {
+        let mut out = io::stdout().lock();
+        query(&db, view, &filter, true, |fields| {
+            writeln!(out, "{}", fields.join("\t"))?;
+            Ok(())
+        })
+    } else {
+        table::print(view, &load(&db, view, &filter)?)
+    }
+}
+
+pub fn load(db: &Connection, view: View, filter: &Filter) -> Result<Vec<Row>> {
+    let mut records = Vec::new();
+    query(db, view, filter, false, |row| {
+        records.push(row);
+        Ok(())
+    })?;
+    Ok(records)
+}
+
+fn query(
+    db: &Connection,
+    view: View,
+    f: &Filter,
+    header: bool,
+    mut emit: impl FnMut(Row) -> Result<()>,
+) -> Result<()> {
+    let (sql, extra) = match view {
+        View::Stats { exact } => (STATS, Some(u32::from(exact))),
+        View::History { limit } => (HISTORY, Some(limit)),
+        View::Unused => (UNUSED, None),
+        View::Status => (STATUS, None),
     };
     let mut stmt = db.prepare(sql)?;
     let columns = stmt.column_count();
-    println!("{}", stmt.column_names().collect::<Vec<_>>().join("\t"));
-    let mut rows = if let Some(f) = filter {
+    if header {
+        emit(stmt.column_names().map(String::from).collect())?;
+    }
+    let mut rows = if view != View::Status {
         let since = f.days.map_or(0, |days| {
             let now = std::time::UNIX_EPOCH
                 .elapsed()
@@ -91,7 +162,7 @@ pub fn run(path: &Path, command: Command) -> Result<()> {
                 _ => "-".into(),
             });
         }
-        println!("{}", fields.join("\t"));
+        emit(fields)?;
     }
     Ok(())
 }

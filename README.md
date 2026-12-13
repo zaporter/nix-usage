@@ -63,6 +63,25 @@ collected.
 
 ## Reports
 
+Run `nix-usage` with no arguments to open the Ratatui browser, or use
+`nix-usage tui --uid "$(id -u)" --days 30` to start with filters.
+
+| Keys | Action |
+| --- | --- |
+| `1`-`4`, Tab, left/right | Switch between Stats, History, Unused and Status |
+| `j`/`k`, up/down, Page Up/Down, `g`/`G` | Move through rows |
+| `/`, then Enter | Search the loaded rows, including full paths |
+| Enter | Expand or collapse the selected row's details |
+| `r` | Reload the current report |
+| Esc, `q` | Back out of search or details, or quit |
+
+History follows the latest 200 launches. History and Status refresh every
+two seconds at the top of the list (marked `AUTO`); moving down, typing a
+search or expanding details pauses this. Stats and Unused only reload on
+request or when switching tabs. Status always covers the whole system.
+
+For a single report that stays in your terminal scrollback:
+
 ```sh
 systemctl status nix-usage
 nix-usage status
@@ -72,7 +91,13 @@ nix-usage history --package ripgrep --limit 20
 nix-usage unused --days 90
 ```
 
-Output is tab-separated, with UTC timestamps. The default time range is all
+Terminal reports use aligned columns and compact paths. On narrow terminals
+some fields are shortened or hidden. Select a history row in the browser to
+see the full paths. Piping or redirecting a report preserves the original
+tab-separated output and full paths; `--tsv` forces it even on a terminal.
+Set `NO_COLOR=1` to disable styling in single reports.
+
+Timestamps are UTC. The default time range is all
 recorded history. Use `--uid` to exclude services and build users, or omit it
 to include all launches. `history` shows the latest 50 events by default.
 
